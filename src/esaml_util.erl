@@ -23,6 +23,17 @@
 -export([load_metadata/2, load_metadata/1]).
 -export([convert_fingerprints/1]).
 -export([unique_id/0]).
+-export([parse_xml/1]).
+
+%% @doc Parses XML without entities or any external resource such as a DTD.
+-spec parse_xml(string()) -> #xmlElement{}.
+parse_xml(Xml) ->
+    {Doc, _} = xmerl_scan:string(Xml, [
+        {namespace_conformant, true},
+        {allow_entities, false},
+        {fetch_fun, fun(_Spec, _State) -> {error, external_resources_not_allowed} end}
+    ]),
+    Doc.
 
 %% @doc Converts various ascii hex/base64 fingerprint formats to binary
 -spec convert_fingerprints([string() | binary()]) -> [binary()].
@@ -234,7 +245,7 @@ load_metadata(Url, FPs) ->
         [{Url, Meta}] -> Meta;
         _ ->
             {ok, {{_Ver, 200, _}, _Headers, Body}} = httpc:request(get, {Url, []}, [{autoredirect, true}, {timeout, 3000}], []),
-            {Xml, _} = xmerl_scan:string(Body, [{namespace_conformant, true}, {allow_entities, false}]),
+            Xml = parse_xml(Body),
             case xmerl_dsig:verify(Xml, Fingerprints) of
                 ok -> ok;
                 Err -> error(Err)
@@ -252,7 +263,7 @@ load_metadata(Url) ->
         _ ->
             Timeout = application:get_env(esaml, load_metadata_timeout, 15000),
             {ok, {{_Ver, 200, _}, _Headers, Body}} = httpc:request(get, {Url, []}, [{autoredirect, true}, {timeout, Timeout}], []),
-            {Xml, _} = xmerl_scan:string(Body, [{namespace_conformant, true}, {allow_entities, false}]),
+            Xml = parse_xml(Body),
             {ok, Meta = #esaml_idp_metadata{}} = esaml:decode_idp_metadata(Xml),
             ets:insert(esaml_idp_meta_cache, {Url, Meta}),
             Meta
